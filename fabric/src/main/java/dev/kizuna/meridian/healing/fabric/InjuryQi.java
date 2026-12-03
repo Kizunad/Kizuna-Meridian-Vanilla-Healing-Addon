@@ -1,7 +1,6 @@
 package dev.kizuna.meridian.healing.fabric;
 
 import dev.kizuna.meridian.healing.HealingBridge;
-import dev.kizuna.meridian.healing.injury.InjuryStrength;
 import dev.kizuna.meridian.protocol.pb.ActivityMessages.BodyActivity;
 import dev.kizuna.meridian.protocol.pb.BodyMessages.BodySnapshot;
 import dev.kizuna.meridian.protocol.pb.BodyMessages.CapabilityModifier;
@@ -10,6 +9,7 @@ import net.minecraft.world.entity.LivingEntity;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 /**
  * 头晕（头受伤）让真元摄入变少：在身体上给每边肺挂一条摄入倍率的能力修正，头好了就撤。
@@ -68,8 +68,10 @@ final class InjuryQi {
         mine(body).forEach(modifier -> plan.addRemoveModifiers(modifier.getId()));
         if (wanted(body, tracker)) {
             long now = body.getSettledAt().getElapsedMillis();
+            // 框架不允许同笔撤销再重用旧 ID；这一轮换批次，旧版 ID 仍按相同前缀识别。
+            UUID generation = UUID.randomUUID();
             for (String lung : lungs(body)) {
-                plan.addAddModifiers(CapabilityModifier.newBuilder().setId(ID_PREFIX + lung)
+                plan.addAddModifiers(CapabilityModifier.newBuilder().setId(ID_PREFIX + lung + "/" + generation)
                         .setSource(HealingBridge.ACTIVITY_SOURCE).setOrganId(lung).setStartMillis(now)
                         .addCurve(CurvePoint.newBuilder().setOffsetMillis(0).setValue(1))
                         .addCurve(CurvePoint.newBuilder().setOffsetMillis(DURATION_MILLIS).setValue(1))

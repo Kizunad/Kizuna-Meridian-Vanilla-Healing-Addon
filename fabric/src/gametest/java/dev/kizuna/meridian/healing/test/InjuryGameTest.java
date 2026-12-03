@@ -1,12 +1,19 @@
 package dev.kizuna.meridian.healing.test;
 
+import dev.kizuna.meridian.healing.HealingBridge;
+import dev.kizuna.meridian.healing.fabric.HealingFabric;
 import dev.kizuna.meridian.healing.fabric.InjuryEffects;
 import dev.kizuna.meridian.healing.fabric.InjuryFabric;
 import dev.kizuna.meridian.healing.injury.InjurySign;
+import dev.kizuna.meridian.protocol.pb.ActivityMessages.BodyActivity;
 import dev.kizuna.meridian.protocol.pb.BodyMessages.CapabilityModifier;
+import dev.kizuna.meridian.protocol.pb.BodyMessages.CurvePoint;
+import dev.kizuna.meridian.server.BodyActivityHost;
+import dev.kizuna.meridian.server.BodyHealthHost;
 import dev.kizuna.meridian.technique.fabric.testing.TestPlayers;
 import dev.kizuna.meridian.vanilla.fabric.VanillaDamageFabric;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.InteractionHand;
@@ -41,6 +48,8 @@ public final class InjuryGameTest {
     private static final int RESYNC_TICKS = 25;
     /** 掉下来的东西 40 tick 内捡不起来；再多等一会儿，看会捡东西的生物捡不捡。 */
     private static final int PICKUP_WATCH_TICKS = 60;
+    /** 旧修正只剩一秒，在实体处理的两 tick 内不会自然到期。 */
+    private static final long SHORT_DIZZY_MILLIS = 1000;
     /** 斧子离他脚底不到这么远算在脚下：原版生物捡东西够得着水平一格。 */
     private static final double AT_FEET = 0.5;
     private static final double TOLERANCE = 1e-9;
@@ -162,6 +171,41 @@ public final class InjuryGameTest {
     }
 
     @GameTest(maxTicks = TIMEOUT)
+    public void dizzinessRenewsExistingLungModifiersAndHealingClearsThem(GameTestHelper context) {
+        // 模拟存档里快到期的旧版修正，用真实活动宿主提交，不用等上两分钟。
+        Vindicator vindicator = vindicator(context, SPOT);
+        context.runAfterDelay(BIRTH_TICKS, () -> {
+            var loader = FabricLoader.getInstance();
+            var bridge = new HealingBridge(loader.getEntrypoints("meridian_health_host", BodyHealthHost.class),
+                    loader.getEntrypoints("meridian_activity_host", BodyActivityHost.class));
+            var legacy = List.of("left_lung", "right_lung").stream().map(lung -> CapabilityModifier.newBuilder()
+                    .setId(DIZZY_PREFIX + lung).setSource(HealingBridge.ACTIVITY_SOURCE).setOrganId(lung)
+                    .setStrengthPeak(1).setBurstPeak(1).setEndurancePeak(1).setRecoveryPeak(1).setIntakePeak(0.70)
+                    .build()).toList();
+            seedShortDizziness(bridge, vindicator, legacy);
+            hit(vindicator, "head", 11);
+            context.assertTrue(dizzy(vindicator).size() == 2, "续期前旧修正必须仍在身体上");
+            context.runAfterDelay(SETTLE_TICKS, () -> {
+                var first = requireRenewedDizziness(context, vindicator, legacy);
+                // 先单独撤掉这批，再按原 ID 挂短时曲线，让下一次同步真正续期同一批修正。
+                var removal = BodyActivity.newBuilder();
+                first.forEach(modifier -> removal.addRemoveModifiers(modifier.getId()));
+                bridge.activity(HealingFabric.inspect(vindicator).orElseThrow(), removal);
+                seedShortDizziness(bridge, vindicator, first);
+                HealingFabric.refresh(vindicator);
+                context.runAfterDelay(SETTLE_TICKS, () -> {
+                    requireRenewedDizziness(context, vindicator, first);
+                    vindicator.heal(20);
+                    context.runAfterDelay(SETTLE_TICKS, () -> {
+                        context.assertTrue(dizzy(vindicator).isEmpty(), "头伤治好后没有清掉续期的修正");
+                        finish(context, vindicator);
+                    });
+                });
+            });
+        });
+    }
+
+    @GameTest(maxTicks = TIMEOUT)
     public void milkLeavesInjuriesAndASingledOutClearComesBackWithinASecond(GameTestHelper context) {
         // 牛奶（清除全部效果）：腿伤留着，别的效果（这里是速度）照常清掉。单独点名清掉腿伤的，一秒多以后又挂回来。
         Vindicator vindicator = vindicator(context, SPOT);
@@ -262,6 +306,30 @@ public final class InjuryGameTest {
         // 身体上本附属挂的头晕修正。
         return VanillaDamageFabric.inspectBody(entity).orElseThrow().getModifiersList().stream()
                 .filter(modifier -> modifier.getId().startsWith(DIZZY_PREFIX)).toList();
+    }
+
+    private static void seedShortDizziness(HealingBridge bridge, LivingEntity entity, List<CapabilityModifier> modifiers) {
+        var binding = HealingFabric.inspect(entity).orElseThrow();
+        long now = binding.body().getSettledAt().getElapsedMillis();
+        var plan = BodyActivity.newBuilder();
+        for (CapabilityModifier modifier : modifiers) {
+            plan.addAddModifiers(modifier.toBuilder().setStartMillis(now).clearCurve()
+                    .addCurve(CurvePoint.newBuilder().setOffsetMillis(0).setValue(1))
+                    .addCurve(CurvePoint.newBuilder().setOffsetMillis(SHORT_DIZZY_MILLIS).setValue(1)));
+        }
+        bridge.activity(binding, plan);
+    }
+
+    private static List<CapabilityModifier> requireRenewedDizziness(GameTestHelper context, LivingEntity entity,
+                                                                   List<CapabilityModifier> previous) {
+        var previousIds = previous.stream().map(CapabilityModifier::getId).toList();
+        var renewed = dizzy(entity);
+        context.assertTrue(renewed.stream().map(CapabilityModifier::getOrganId).sorted().toList()
+                        .equals(List.of("left_lung", "right_lung")) && renewed.stream().allMatch(modifier ->
+                        !previousIds.contains(modifier.getId()) && modifier.getIntakePeak() == 0.70
+                                && modifier.getCurve(modifier.getCurveCount() - 1).getOffsetMillis() > SHORT_DIZZY_MILLIS),
+                "续期应换新 ID，两侧肺各保留一条完整时长的修正：" + renewed);
+        return renewed;
     }
 
     private static void level(GameTestHelper context, LivingEntity entity, InjurySign sign, int amplifier) {
