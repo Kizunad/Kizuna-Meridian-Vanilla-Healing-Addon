@@ -63,6 +63,10 @@ public abstract class HungerHealingMixin {
         // 未绑定仍尊重原版，配置覆盖只适用于身体实体的自然回血。
         // 这里每 tick 都会进来，归属用实体上记住的结论，真正回血时 naturalHeal 会再查一次宿主。
         if (rule == GameRules.NATURAL_HEALTH_REGENERATION) {
+            // 宿主刚查出错：等每秒刷新重查成功前停住回血判断，不每 tick 把全部宿主再查一遍。
+            if (HealingFabric.ruleSuspended(meridian$player)) {
+                return false;
+            }
             try {
                 if (HealingFabric.boundForRule(meridian$player)) {
                     return HealingFabric.naturalRegeneration(rules);

@@ -63,7 +63,9 @@ public final class InjuryUnbindGameTest {
             HealingGameTest.reclaim(mob);
         }
         // 宿主先把颈伤治好，下一次同步只能从此刻的身体重建；归零的腿和手仍不能治。
-        var bridge = new HealingBridge(List.of(new HealingGameTest()), List.of());
+        var bridge = new HealingBridge(List.of(new HealingGameTest()),
+                net.fabricmc.loader.api.FabricLoader.getInstance().getEntrypoints("meridian_activity_host",
+                        dev.kizuna.meridian.server.BodyActivityHost.class));
         var binding = bridge.inspect(mob.getStringUUID()).orElseThrow();
         var doses = HealingRules.distribute(binding.body(), FULL_HP);
         bridge.apply(binding, BodyCommand.newBuilder().setHealBody(doses));

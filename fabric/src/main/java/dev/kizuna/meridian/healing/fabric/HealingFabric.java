@@ -13,6 +13,7 @@ import dev.kizuna.meridian.server.BodyActivityHost;
 import dev.kizuna.meridian.server.BodyHealthHost;
 import dev.kizuna.meridian.vanilla.fabric.VanillaDamageFabric;
 import net.fabricmc.api.ModInitializer;
+import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.server.level.ServerLevel;
@@ -23,6 +24,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.ToDoubleFunction;
 import java.util.LinkedHashMap;
 import java.util.Optional;
 
@@ -30,6 +34,7 @@ import java.util.Optional;
 public final class HealingFabric implements ModInitializer {
     private static final Logger LOGGER = LoggerFactory.getLogger("meridian_vanilla_healing");
     private static final ThreadLocal<Deque<LivingEntity>> DAMAGE_STACK = ThreadLocal.withInitial(ArrayDeque::new);
+    private static final List<ToDoubleFunction<LivingEntity>> HEAL_SCALES = new CopyOnWriteArrayList<>();
     private static HealingBridge bridge;
     private static HealingConfig config;
 
@@ -60,6 +65,11 @@ public final class HealingFabric implements ModInitializer {
                 ((HealingEntityAccess) living).meridian$markRefreshPending();
             }
         });
+        ServerPlayerEvents.COPY_FROM.register((previous, respawned, alive) -> {
+            // 死亡重生换了玩家实体，同一具身体上的生命提升增量要由新实体接着记，刷新时才能撤；否则每死一次叠一次。
+            ((HealingEntityAccess) respawned).meridian$effects()
+                    .inheritBoost(((HealingEntityAccess) previous).meridian$effects());
+        });
     }
 
     static HealingBridge bridge() {
@@ -81,9 +91,20 @@ public final class HealingFabric implements ModInitializer {
         if (access.meridian$healthPaused()) {
             throw new HealingErrors.HostRejected(FailureCode.BODY_PAUSED);
         }
+        // 宿主一秒内刚查出错：沿用那次错误，不让每 tick 走到这里的各条路把全部宿主再查一遍。
+        RuntimeException recent = access.meridian$recentBindingFailure();
+        if (recent != null) {
+            throw recent;
+        }
         // 记下这次查询的归属，供每 tick 的自然回血规则复用；查询抛错时记忆保持清空。
         access.meridian$forgetBinding();
-        Optional<HealingBridge.Binding> binding = bridge.inspect(entity.getStringUUID());
+        Optional<HealingBridge.Binding> binding;
+        try {
+            binding = bridge.inspect(entity.getStringUUID());
+        } catch (RuntimeException failure) {
+            access.meridian$markBindingFailed(failure);
+            throw failure;
+        }
         access.meridian$rememberBinding(binding.isPresent());
         var state = access.meridian$effects();
         if (binding.isEmpty() && state.hasProjection()) {
@@ -113,6 +134,27 @@ public final class HealingFabric implements ModInitializer {
             return access.meridian$lastBound();
         }
         return inspect(entity).isPresent();
+    }
+
+    /**
+     * 别的附属给已绑定身体的每一次治疗（药水、饱食、和平、休养等，全部经 {@link #heal}）登记一个倍率，
+     * 例如尸毒期间治疗减半。倍率按实体当下状态算，返回 1 即不影响；多个倍率相乘。
+     */
+    public static void registerHealScale(ToDoubleFunction<LivingEntity> scale) {
+        HEAL_SCALES.add(scale);
+    }
+
+    private static double healScale(LivingEntity entity) {
+        double scale = 1;
+        for (var entry : HEAL_SCALES) {
+            scale *= Math.max(0, entry.applyAsDouble(entity));
+        }
+        return scale;
+    }
+
+    /** 宿主查询刚出错、还没重查成功：每 tick 读的规则先停住，不再逐 tick 查宿主。 */
+    public static boolean ruleSuspended(LivingEntity entity) {
+        return canSynchronize(entity) && ((HealingEntityAccess) entity).meridian$bindingFailed();
     }
 
     private static boolean canSynchronize(LivingEntity entity) {
@@ -158,7 +200,12 @@ public final class HealingFabric implements ModInitializer {
             sync(entity, body);
             return 0;
         }
-        var treatment = HealingRules.distribute(body, vanillaHp * config.hpPerVanillaHp());
+        double scaled = vanillaHp * healScale(entity);
+        if (scaled <= 0) {
+            sync(entity, body);
+            return 0;
+        }
+        var treatment = HealingRules.distribute(body, scaled * config.hpPerVanillaHp());
         BodySnapshot updated = body;
         if (treatment.getDosesCount() > 0) {
             updated = bridge.apply(binding, BodyCommand.newBuilder().setHealBody(treatment));
@@ -239,6 +286,10 @@ public final class HealingFabric implements ModInitializer {
             }
             sync(entity, body);
         } catch (RuntimeException failure) {
+            // 宿主查询本身出错：不留着「待刷新」逐 tick 重查，交给每秒的定时刷新再试。
+            if (((HealingEntityAccess) entity).meridian$bindingFailed()) {
+                ((HealingEntityAccess) entity).meridian$clearRefreshPending();
+            }
             report(entity, failure);
         }
     }

@@ -24,6 +24,7 @@ import dev.kizuna.meridian.protocol.pb.MeridianMessages.TimeAdvancePlan;
 import dev.kizuna.meridian.server.BodyCommandHandler;
 import dev.kizuna.meridian.server.BodyHealthHost;
 import dev.kizuna.meridian.server.InMemoryBodyStore;
+import dev.kizuna.meridian.technique.fabric.testing.TestConnection;
 import dev.kizuna.meridian.technique.fabric.testing.TestPlayers;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -62,10 +63,14 @@ import static dev.kizuna.meridian.healing.test.HealingGameTestTicks.DEFAULT_TIME
 
 /** 真实原版事件、伤害附属与核心账本的整体回归，样例内容不进入发布包。 */
 public final class HealingGameTest implements BodyHealthHost {
+    private static final java.util.Set<java.util.UUID> SCALED_SUBJECTS = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private static final java.util.concurrent.atomic.AtomicBoolean SCALE_REGISTERED = new java.util.concurrent.atomic.AtomicBoolean();
     private static final InMemoryBodyStore STORE = new InMemoryBodyStore(List.of(), List.of());
     private static final Set<String> REJECTED_SUBJECTS = new HashSet<>();
     private static final Set<String> PAUSED_SUBJECTS = new HashSet<>();
     private static final Set<String> UNCLAIMED_SUBJECTS = new HashSet<>();
+    private static final int FAILING_HOST_TICKS = 40;
+    private static final int FAILING_HOST_MAX_QUERIES = 4;
     private static final AtomicInteger HOST_QUERIES = new AtomicInteger();
     private static final Map<String, Integer> SUBJECT_QUERIES = new HashMap<>();
     private static final int PROBE_WATCH_TICKS = 61;
@@ -208,7 +213,8 @@ public final class HealingGameTest implements BodyHealthHost {
         unbound.setHealth(5);
         unbound.heal(2);
         close(context, unbound.getHealth(), 7, "未绑定保留原版");
-        var undead = context.spawn(EntityTypes.SKELETON, UNDEAD_SPAWN);
+        // 骷髅、僵尸各族已由亡灵附属登记成物种、归类人宿主认领；这里要一只只归测试宿主的亡灵，用疣猪兽尸。
+        var undead = context.spawn(EntityTypes.ZOGLIN, UNDEAD_SPAWN);
         undead.setNoAi(true /* noAi */);
         bind(undead, 100);
         MobEffects.INSTANT_HEALTH.value().applyInstantaneousEffect(context.getLevel(), null, null, undead, 0, 1);
@@ -419,6 +425,13 @@ public final class HealingGameTest implements BodyHealthHost {
         });
     }
 
+    private static void advance(net.minecraft.server.level.ServerPlayer player) {
+        // doTick 不推进 tickCount（原版由世界的 tickNonPassenger 在 tick 前加一），这里照样先加，
+        // 每秒刷新和「一秒内沿用错误」才按真实节奏走。
+        player.tickCount++;
+        player.doTick();
+    }
+
     private static int queries(LivingEntity entity) {
         // 本测试宿主收到的、针对这个实体的请求数。
         return SUBJECT_QUERIES.getOrDefault(entity.getStringUUID(), 0);
@@ -540,6 +553,75 @@ public final class HealingGameTest implements BodyHealthHost {
     private static double hp(LivingEntity entity, int part) {
         // 测试样例顺序固定，避免断言绕回被测治疗算法。
         return body(entity).partStates().get(part).hp();
+    }
+
+    @GameTest(maxTicks = DEFAULT_TIMEOUT)
+    public void respawnedPlayerRevertsHealthBoostGrantOfOldEntity(GameTestHelper context) {
+        // 死亡重生换了玩家实体，生命提升加在身体部位上的上限要由新实体接着撤，不能永久留下、每死一次叠一次。
+        var old = TestPlayers.detached(context.getLevel(), "healing_respawn");
+        bind(old, 40, 40);
+        old.addEffect(new MobEffectInstance(MobEffects.HEALTH_BOOST, EFFECT_TICKS, 1));
+        HealingFabric.refresh(old);
+        double boosted = body(old).structure().parts().get(0).maxHp();
+        if (HealingFabric.config().healthBoostChangesLimits()) {
+            context.assertTrue(boosted > 100, "生命提升没有加上部位上限：" + boosted);
+        }
+        old.discard();
+        var server = context.getLevel().getServer();
+        var respawned = new net.minecraft.server.level.ServerPlayer(server, context.getLevel(),
+                old.getGameProfile(), old.clientInformation());
+        // 和测试玩家一样挂上测试连接再进世界：没有连接进区块追踪会崩服，不进世界则同步门禁不放行、刷新什么都不做。
+        new net.minecraft.server.network.ServerGamePacketListenerImpl(server, new TestConnection(), respawned,
+                net.minecraft.server.network.CommonListenerCookie.createInitial(old.getGameProfile(), false));
+        respawned.restoreFrom(old, false /* keepEverything */);
+        context.getLevel().addFreshEntity(respawned);
+        HealingFabric.refresh(respawned);
+        close(context, body(respawned).structure().parts().get(0).maxHp(), 100, "重生后旧实体的生命提升上限没有撤销");
+        context.succeed();
+    }
+
+    @GameTest(maxTicks = DEFAULT_TIMEOUT)
+    public void failingHostIsNotQueriedEveryTick(GameTestHelper context) {
+        // 宿主查询一直出错时，饥饿每 tick 读自然回血规则不能每次都把全部宿主查一遍，只随每秒刷新再试。
+        var player = TestPlayers.detached(context.getLevel(), "healing_failing");
+        bind(player, 40, 40);
+        REJECTED_SUBJECTS.add(player.getStringUUID());
+        try {
+            HealingFabric.refresh(player);
+            int before = queries(player);
+            for (int tick = 0; tick < FAILING_HOST_TICKS; tick++) {
+                advance(player);
+            }
+            int spent = queries(player) - before;
+            context.assertTrue(spent <= FAILING_HOST_MAX_QUERIES,
+                    FAILING_HOST_TICKS + " tick 里查询出错的宿主被查了 " + spent + " 次");
+        } finally {
+            REJECTED_SUBJECTS.remove(player.getStringUUID());
+        }
+        // 宿主恢复后，下一次每秒刷新重新查到归属（一秒内刚出的错照旧沿用）。
+        for (int tick = 0; tick < FAILING_HOST_TICKS; tick++) {
+            advance(player);
+        }
+        context.assertTrue(((HealingEntityAccess) player).meridian$bindingKnown(), "宿主恢复后没有重新查到归属");
+        context.succeed();
+    }
+
+    @GameTest(maxTicks = DEFAULT_TIMEOUT)
+    public void registeredHealScaleAppliesToNaturalRegeneration(GameTestHelper context) {
+        // 别的附属（尸毒）登记的回血倍率要管到饥饿回血这条直调 HealingFabric.heal 的路，不只是 LivingEntity.heal。
+        var scaled = TestPlayers.detached(context.getLevel(), "healing_scaled");
+        SCALED_SUBJECTS.add(scaled.getUUID());
+        if (!SCALE_REGISTERED.getAndSet(true)) {
+            HealingFabric.registerHealScale(entity -> SCALED_SUBJECTS.contains(entity.getUUID()) ? 0.5 : 1);
+        }
+        bind(scaled, 80, 80);
+        scaled.getFoodData().setFoodLevel(20);
+        scaled.getFoodData().setSaturation(6);
+        for (int tick = 0; tick < 10; tick++) {
+            scaled.getFoodData().tick(scaled);
+        }
+        close(context, hp(scaled, 0) + hp(scaled, 1), 160.25, "登记的回血倍率没管到自然回血");
+        context.succeed();
     }
 
     private static void close(GameTestHelper context, double actual, double expected, String reason) {

@@ -39,6 +39,9 @@ public abstract class LivingEntityHealingMixin implements HealingEntityAccess {
     @Unique private boolean meridian$failureReported;
     @Unique private boolean meridian$bindingKnown;
     @Unique private boolean meridian$lastBound;
+    @Unique private boolean meridian$bindingFailed;
+    @Unique private RuntimeException meridian$bindingFailure;
+    @Unique private int meridian$bindingFailedAt;
 
     @Override
     public boolean meridian$refreshPending() {
@@ -99,6 +102,31 @@ public abstract class LivingEntityHealingMixin implements HealingEntityAccess {
         // 每次宿主查询成功都覆盖记忆；已绑定的实体和玩家靠每秒刷新保持新鲜，未绑定的生物 10 秒一次。
         meridian$bindingKnown = true;
         meridian$lastBound = bound;
+        meridian$bindingFailed = false;
+        meridian$bindingFailure = null;
+    }
+
+    @Override
+    public boolean meridian$bindingFailed() {
+        // 查询出错的结论同样跟随实体实例，每秒刷新的那次查询成功后清掉。
+        return meridian$bindingFailed;
+    }
+
+    @Override
+    public void meridian$markBindingFailed(RuntimeException failure) {
+        meridian$bindingFailed = true;
+        meridian$bindingFailure = failure;
+        meridian$bindingFailedAt = ((LivingEntity) (Object) this).tickCount;
+    }
+
+    @Override
+    public RuntimeException meridian$recentBindingFailure() {
+        // 按实体自己的 tick 计，一秒内各条路（回血、拦截、显示刷新）都复用这次错误，不再逐个去问宿主。
+        if (meridian$bindingFailure == null
+                || ((LivingEntity) (Object) this).tickCount - meridian$bindingFailedAt >= MERIDIAN_SYNC_TICKS) {
+            return null;
+        }
+        return meridian$bindingFailure;
     }
 
     @Override

@@ -29,6 +29,10 @@ public final class HealingBridge {
         if (this.hosts.isEmpty()) {
             throw HealingErrors.invalid(HealingErrors.NO_HOST);
         }
+        // 伤势的能力修正只能经活动宿主提交，缺了它同样是装配错误，启动即报，不等第一次受伤才发现。
+        if (this.activityHosts.isEmpty()) {
+            throw HealingErrors.invalid(HealingErrors.NO_ACTIVITY_HOST);
+        }
     }
 
     public Optional<Binding> inspect(String subjectId) {

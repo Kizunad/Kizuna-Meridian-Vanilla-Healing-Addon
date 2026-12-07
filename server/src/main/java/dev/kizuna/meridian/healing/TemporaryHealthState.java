@@ -90,6 +90,17 @@ public final class TemporaryHealthState {
         return Map.copyOf(boostGrants);
     }
 
+    /**
+     * 玩家死亡重生换了实体：新实体接过旧实体挂在同一具身体上的生命提升增量，之后的刷新才能把它撤掉。
+     * 黄心不跟着走（效果已随死亡清掉）。
+     */
+    public void inheritBoost(TemporaryHealthState previous) {
+        bodyId = previous.bodyId;
+        detached = previous.detached;
+        clearAbsorption();
+        recordBoost(previous.boostGrants);
+    }
+
     public void recordBoost(Map<String, Double> grants) {
         // 核心确认上限变更后才记录本附属增量，撤销时不会扣到其他来源的增益。
         boostGrants.clear();

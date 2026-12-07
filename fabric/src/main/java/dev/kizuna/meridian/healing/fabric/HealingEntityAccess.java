@@ -22,4 +22,9 @@ public interface HealingEntityAccess {
     boolean meridian$lastBound();
     void meridian$rememberBinding(boolean bound);
     void meridian$forgetBinding();
+    /** 最近一次宿主查询出错；下一次查询成功前，每 tick 读的自然回血规则不再重查宿主。 */
+    boolean meridian$bindingFailed();
+    void meridian$markBindingFailed(RuntimeException failure);
+    /** 一秒内刚出过错的那次查询失败；过了一秒或从未出错时为 null，此时才真正再问宿主。 */
+    RuntimeException meridian$recentBindingFailure();
 }
