@@ -31,7 +31,7 @@ public abstract class PeacefulHealingMixin {
         boolean difficultyAllows = peaceful || !HealingFabric.config().respectPeaceful();
         if (difficultyAllows && HealingFabric.naturalRegeneration(level.getGameRules())) {
             // 补充治疗只走有异常边界的身体入口，失败停止本次效果，未绑定也不额外回血。
-            HealingFabric.interceptHeal(player, 1);
+            HealingFabric.interceptNaturalHeal(player, 1);
         }
     }
 }

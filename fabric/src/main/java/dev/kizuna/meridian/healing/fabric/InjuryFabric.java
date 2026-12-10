@@ -49,7 +49,8 @@ public final class InjuryFabric {
         // 只算、只记；头的 HP 比上次看到的少了，就是头又挨了一下。
         InjuryConfig config = HealingFabric.config().injury();
         InjuryTracker tracker = ((InjuryEntityAccess) entity).meridian$injuries();
-        tracker.burden = Injuries.assess(body, config).burden(config, entity.getMainArm() == HumanoidArm.LEFT);
+        Injuries injuries = Injuries.assess(body, config, HealingTreatments.tierFloors(entity, body));
+        tracker.burden = injuries.burden(config, entity.getMainArm() == HumanoidArm.LEFT);
         tracker.body = body;
         tracker.dirty = true;
         double head = headHp(body, config);

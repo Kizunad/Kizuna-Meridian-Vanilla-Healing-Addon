@@ -71,8 +71,20 @@ public final class HealingGameTest implements BodyHealthHost {
     private static final Set<String> UNCLAIMED_SUBJECTS = new HashSet<>();
     private static final int FAILING_HOST_TICKS = 40;
     private static final int FAILING_HOST_MAX_QUERIES = 4;
+    /**
+     * 一下挨打 Healing 自己最多查一次归属。伤害附属备护甲、别的附属挨打监听各自也会查，
+     * 那是它们的事，不算在这里；把伤写进身体的那条请求也不算。
+     */
+    private static final int ABSORBED_HIT_MAX_LOOKUPS = 1;
     private static final AtomicInteger HOST_QUERIES = new AtomicInteger();
     private static final Map<String, Integer> SUBJECT_QUERIES = new HashMap<>();
+    private static final Map<String, Integer> SUBJECT_LOOKUPS = new HashMap<>();
+    /** 调用栈里经过 Healing 正式代码的归属查询。 */
+    private static final Map<String, Integer> SUBJECT_HEALING_LOOKUPS = new HashMap<>();
+    private static final String HEALING_PACKAGE = "dev.kizuna.meridian.healing.fabric.";
+    /** 每次归属查询是从哪条路来的（第一个不在桥和测试宿主里的 Kizuna 调用处），失败时一起打出来。 */
+    private static final Map<String, List<String>> SUBJECT_LOOKUP_CALLERS = new HashMap<>();
+    private static final String KIZUNA_PACKAGE = "dev.kizuna.";
     private static final int PROBE_WATCH_TICKS = 61;
     private static final int PROBE_WATCH_SECONDS = 3;
     private static final int PAUSED_TICKS = 41;
@@ -432,9 +444,61 @@ public final class HealingGameTest implements BodyHealthHost {
         player.doTick();
     }
 
+    @GameTest(maxTicks = DEFAULT_TIMEOUT)
+    public void absorbedHitQueriesHostAtMostOnce(GameTestHelper context) {
+        // 原版 actuallyHurt 要读写黄心好几回；一下挨打里归属不变，不能每回都把宿主完整查一遍。
+        var player = context.makeMockPlayer(GameType.SURVIVAL);
+        bind(player, 100, 100);
+        player.addEffect(new MobEffectInstance(MobEffects.ABSORPTION, 200, 0));
+        HealingFabric.refresh(player);
+        int lookupsBefore = lookups(player);
+        int healingBefore = healingLookups(player);
+        int requestsBefore = queries(player);
+        player.hurt(player.damageSources().generic(), 1);
+        int lookups = lookups(player) - lookupsBefore;
+        int healing = healingLookups(player) - healingBefore;
+        int requests = queries(player) - requestsBefore;
+        context.assertTrue(healing <= ABSORBED_HIT_MAX_LOOKUPS,
+                "黄心吸收的一击 Healing 自己查了宿主归属 " + healing + " 次（归属查询共 " + lookups
+                        + " 次，请求共 " + requests + " 条），来自 " + lookupCallers(player, lookupsBefore));
+        context.succeed();
+    }
+
     private static int queries(LivingEntity entity) {
         // 本测试宿主收到的、针对这个实体的请求数。
         return SUBJECT_QUERIES.getOrDefault(entity.getStringUUID(), 0);
+    }
+
+    private static String caller() {
+        // 跳过测试宿主自己和宿主桥，取最先碰到的 Kizuna 调用处，连同它的上一层。
+        return StackWalker.getInstance().walk(frames -> frames
+                .filter(frame -> frame.getClassName().startsWith(KIZUNA_PACKAGE))
+                .filter(frame -> !frame.getClassName().endsWith("HealingGameTest"))
+                .filter(frame -> !frame.getClassName().contains("Bridge"))
+                .limit(3)
+                .map(frame -> frame.getClassName().substring(frame.getClassName().lastIndexOf('.') + 1)
+                        + "." + frame.getMethodName() + ":" + frame.getLineNumber())
+                .toList()).toString();
+    }
+
+    private static List<String> lookupCallers(LivingEntity entity, int from) {
+        List<String> callers = SUBJECT_LOOKUP_CALLERS.getOrDefault(entity.getStringUUID(), List.of());
+        return callers.subList(Math.min(from, callers.size()), callers.size());
+    }
+
+    private static int healingLookups(LivingEntity entity) {
+        return SUBJECT_HEALING_LOOKUPS.getOrDefault(entity.getStringUUID(), 0);
+    }
+
+    private static boolean fromHealing() {
+        // 整条调用栈里只要有一层是 Healing 正式代码（测试包不算），这次查询就记在 Healing 头上。
+        return StackWalker.getInstance().walk(frames -> frames
+                .anyMatch(frame -> frame.getClassName().startsWith(HEALING_PACKAGE)));
+    }
+
+    private static int lookups(LivingEntity entity) {
+        // 只问归属、不带效果的请求数；写伤势、治疗的请求不算。
+        return SUBJECT_LOOKUPS.getOrDefault(entity.getStringUUID(), 0);
     }
 
     @Override
@@ -443,6 +507,14 @@ public final class HealingGameTest implements BodyHealthHost {
         var request = HealthHostProtobuf.decodeRequest(payload);
         HOST_QUERIES.incrementAndGet();
         SUBJECT_QUERIES.merge(request.getSubjectId(), 1, Integer::sum);
+        if (!request.hasEffect()) {
+            SUBJECT_LOOKUPS.merge(request.getSubjectId(), 1, Integer::sum);
+            SUBJECT_LOOKUP_CALLERS.computeIfAbsent(request.getSubjectId(), subject -> new ArrayList<>())
+                    .add(caller());
+            if (fromHealing()) {
+                SUBJECT_HEALING_LOOKUPS.merge(request.getSubjectId(), 1, Integer::sum);
+            }
+        }
         var response = HealthHostResponse.newBuilder()
                 .setProtocolVersion(1)
                 .setRequestId(request.getRequestId());

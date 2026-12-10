@@ -29,6 +29,14 @@ public record Injuries(Map<InjuryGroup, Integer> tiers, boolean blind, int lungs
     }
 
     public static Injuries assess(BodySnapshot body, InjuryConfig config) {
+        return assess(body, config, Map.of());
+    }
+
+    /**
+     * 同上，另带每个部位「至少按哪一档算」的下限（外治附属给的，例如接骨中的肢体至少按受伤算）。
+     * 下限只往重里抬，不把归零的部位算轻；没写下限的部位照 HP 算。
+     */
+    public static Injuries assess(BodySnapshot body, InjuryConfig config, Map<String, Integer> floors) {
         // 整套关着、或者人已经死了，都不挂伤势。
         if (!config.enabled() || body.getVitality().getDead()) {
             return HEALTHY;
@@ -43,7 +51,9 @@ public record Injuries(Map<InjuryGroup, Integer> tiers, boolean blind, int lungs
             for (String id : config.parts().get(group)) {
                 // 这具身体没有这个部位（不是人体模板、改造掉了）就不看它。
                 if (hp.containsKey(id) && maximum.getOrDefault(id, 0.0) > 0) {
-                    worst = Math.max(worst, tier(hp.get(id), maximum.get(id), config.injuredRatio()));
+                    int tier = Math.max(tier(hp.get(id), maximum.get(id), config.injuredRatio()),
+                            floors.getOrDefault(id, NONE));
+                    worst = Math.max(worst, tier);
                 }
             }
             if (worst != NONE) {

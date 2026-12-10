@@ -167,13 +167,22 @@ public final class HealingFabric implements ModInitializer {
     }
 
     public static boolean interceptHeal(LivingEntity entity, float vanillaHp) {
+        return interceptHeal(entity, vanillaHp, Healing.ORDINARY);
+    }
+
+    /** 和平难度的补充回血算自然回血，按外治附属的部位倍数加权。 */
+    public static boolean interceptNaturalHeal(LivingEntity entity, float vanillaHp) {
+        return interceptHeal(entity, vanillaHp, Healing.NATURAL);
+    }
+
+    private static boolean interceptHeal(LivingEntity entity, float vanillaHp, Healing kind) {
         // 已绑定即截断原版 heal，满血、死体或无效剂量也不能回落到原版加血。
         try {
             Optional<HealingBridge.Binding> binding = inspect(entity);
             if (binding.isEmpty()) {
                 return false;
             }
-            heal(entity, binding.get(), vanillaHp);
+            heal(entity, binding.get(), vanillaHp, kind);
         } catch (RuntimeException failure) {
             report(entity, failure);
         }
@@ -183,6 +192,10 @@ public final class HealingFabric implements ModInitializer {
     public static boolean blocksVanillaHealth(LivingEntity entity) {
         // 原版拦截只需判断归属；宿主拒绝时也封住旁路，错误仍明确记录。
         try {
+            // 一次挨打里原版要读写黄心好几回，归属在这一下里不会变：沿用最近一次查询，不再逐回查宿主。
+            if (inDamage(entity)) {
+                return boundForRule(entity);
+            }
             return inspect(entity).isPresent();
         } catch (RuntimeException failure) {
             report(entity, failure);
@@ -191,6 +204,18 @@ public final class HealingFabric implements ModInitializer {
     }
 
     public static double heal(LivingEntity entity, HealingBridge.Binding binding, double vanillaHp) {
+        return heal(entity, binding, vanillaHp, Healing.ORDINARY);
+    }
+
+    /** 自然回血（饱食、和平）：均分以后再按外治附属给的部位倍数加权，见 {@link HealingTreatments}。 */
+    public static double healNaturally(LivingEntity entity, HealingBridge.Binding binding, double vanillaHp) {
+        return heal(entity, binding, vanillaHp, Healing.NATURAL);
+    }
+
+    /** 这次回血是普通治疗（药水、金苹果、别的模组调 heal）还是自然回血。 */
+    private enum Healing { ORDINARY, NATURAL }
+
+    private static double heal(LivingEntity entity, HealingBridge.Binding binding, double vanillaHp, Healing kind) {
         // 先计算可治疗部分，再请求核心；饥饿消耗只使用已提交的实际回血量。
         if (!canSynchronize(entity)) {
             return 0;
@@ -206,6 +231,9 @@ public final class HealingFabric implements ModInitializer {
             return 0;
         }
         var treatment = HealingRules.distribute(body, scaled * config.hpPerVanillaHp());
+        if (kind == Healing.NATURAL) {
+            treatment = HealingRules.weigh(body, treatment, HealingTreatments.naturalMultipliers(entity, body));
+        }
         BodySnapshot updated = body;
         if (treatment.getDosesCount() > 0) {
             updated = bridge.apply(binding, BodyCommand.newBuilder().setHealBody(treatment));
@@ -374,6 +402,15 @@ public final class HealingFabric implements ModInitializer {
                 DAMAGE_STACK.remove();
             }
         }
+    }
+
+    private static boolean inDamage(LivingEntity entity) {
+        Deque<LivingEntity> entities = DAMAGE_STACK.get();
+        boolean inside = entities.contains(entity);
+        if (entities.isEmpty()) {
+            DAMAGE_STACK.remove();
+        }
+        return inside;
     }
 
     static LivingEntity damageEntity(String subjectId) {

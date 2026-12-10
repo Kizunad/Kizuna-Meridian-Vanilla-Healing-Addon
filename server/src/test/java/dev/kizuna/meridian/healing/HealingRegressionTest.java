@@ -4,6 +4,7 @@ import dev.kizuna.meridian.core.*;
 import dev.kizuna.meridian.protocol.BodyProtobuf;
 import org.junit.Test;
 import java.util.List;
+import java.util.Map;
 import static org.junit.Assert.*;
 
 /** 整体回归：总量守恒、损毁排除、配置及重载不补黄心。 */
@@ -20,6 +21,22 @@ public class HealingRegressionTest {
                 .mapToDouble(dose -> dose.getHp()).sum(), 0);
         assertEquals(0, HealingRules.distribute(body, 0).getDosesCount());
         assertThrows(IllegalArgumentException.class, () -> HealingRules.distribute(body, Double.NaN));
+    }
+
+    @Test
+    public void naturalHealingWeighsEachPartsShareAndCapsAtItsDeficit() {
+        // 均分 4：left 缺 1 拿 1，right 拿 3。right 倍数 3 → 9；left 倍数 0 → 不回；缺口封顶不溢出。
+        var body = sample();
+        var even = HealingRules.distribute(body, 4);
+        var weighed = HealingRules.weigh(body, even, Map.of("right", 3.0, "left", 0.0));
+        assertEquals(1, weighed.getDosesCount());
+        assertEquals("right", weighed.getDoses(0).getTarget().getPartId());
+        assertEquals(9, weighed.getDoses(0).getHp(), 1e-12);
+        assertEquals(50, HealingRules.weigh(body, HealingRules.distribute(body, 40), Map.of("right", 4.0))
+                .getDosesList().stream().filter(dose -> dose.getTarget().getPartId().equals("right"))
+                .mapToDouble(dose -> dose.getHp()).sum(), 1e-12);
+        assertEquals(even, HealingRules.weigh(body, even, Map.of()));
+        assertThrows(IllegalArgumentException.class, () -> HealingRules.weigh(body, even, Map.of("right", -1.0)));
     }
 
     @Test

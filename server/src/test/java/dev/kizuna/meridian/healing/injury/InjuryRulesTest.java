@@ -40,6 +40,17 @@ public class InjuryRulesTest {
     }
 
     @Test
+    public void floorRaisesAHealthyPartToInjuredButNeverLowersZero() {
+        // 外治给的下限：满血以上的腿至少算受伤；归零的部位照旧归零。
+        var raised = Injuries.assess(body(Map.of("left_thigh", 90.0), Map.of()), CONFIG,
+                Map.of("left_thigh", Injuries.INJURED));
+        assertEquals(Injuries.INJURED, raised.tier(InjuryGroup.LEG));
+        var zero = Injuries.assess(body(Map.of("left_thigh", 0.0), Map.of()), CONFIG,
+                Map.of("left_thigh", Injuries.INJURED));
+        assertEquals(Injuries.ZERO, zero.tier(InjuryGroup.LEG));
+    }
+
+    @Test
     public void legAndHipSlowAndAtZeroStopSprintingAndJumping() {
         InjuryBurden hurt = burden(Map.of("right_lower_leg", 30.0), RIGHT_HANDED);
         assertEquals(0.85, hurt.speed(), TOLERANCE);

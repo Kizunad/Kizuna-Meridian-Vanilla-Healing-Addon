@@ -39,7 +39,8 @@ public abstract class HungerHealingMixin {
                 player.heal(amount);
                 return;
             }
-            meridian$healed = HealingFabric.heal(player, binding.get(), amount * HealingFabric.config().naturalMultiplier());
+            meridian$healed = HealingFabric.healNaturally(
+                    player, binding.get(), amount * HealingFabric.config().naturalMultiplier());
         } catch (RuntimeException failure) {
             // 治疗没有成功就不扣饥饿消耗，也不能让查询失败打断玩家 tick。
             meridian$healed = 0;

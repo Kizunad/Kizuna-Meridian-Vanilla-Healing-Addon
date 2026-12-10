@@ -7,6 +7,7 @@ import dev.kizuna.meridian.protocol.pb.HealthMessages.HealBody;
 import dev.kizuna.meridian.protocol.pb.HealthMessages.Healing;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.Map;
 
 /** 平均治疗与图腾下限只生成意图，实际 HP 由框架事务写入。 */
 public final class HealingRules {
@@ -46,6 +47,36 @@ public final class HealingRules {
             remainingParts--;
         }
         return result.build();
+    }
+
+    /**
+     * 自然回血按部位加权：先照 {@link #distribute} 均分，再把每一处分到的那一份乘这一处的倍数，封顶到这一处的缺口。
+     * 没写倍数的部位照旧；倍数 0 表示这一处这次不回。倍数由外治附属给（包扎加快、接骨中停回），只用于自然回血。
+     */
+    public static HealBody weigh(BodySnapshot body, HealBody even, Map<String, Double> multipliers) {
+        // 倍数必须是有限非负数；读不出缺口的目标（不是部位）原样保留。
+        var result = HealBody.newBuilder().setSourceId(even.getSourceId());
+        for (Healing dose : even.getDosesList()) {
+            String partId = dose.getTarget().getPartId();
+            double multiplier = multipliers.getOrDefault(partId, 1.0);
+            if (!Double.isFinite(multiplier) || multiplier < 0) {
+                throw HealingErrors.invalid(HealingErrors.HOST);
+            }
+            double weighed = Math.min(dose.getHp() * multiplier, missingHp(body, partId));
+            if (weighed > 0) {
+                result.addDoses(dose.toBuilder().setHp(weighed));
+            }
+        }
+        return result.build();
+    }
+
+    private static double missingHp(BodySnapshot body, String partId) {
+        // 这一处的上限减当前 HP；均分时已确认它在构型里。
+        double maximum = body.getStructure().getPartsList().stream()
+                .filter(part -> part.getId().equals(partId)).findFirst().orElseThrow().getMaxHp();
+        double hp = body.getPartStatesList().stream()
+                .filter(part -> part.getId().equals(partId)).findFirst().orElseThrow().getHp();
+        return Math.max(0, maximum - hp);
     }
 
     public static DeathProtection totemProtection(BodySnapshot body, double ratio) {
