@@ -8,6 +8,8 @@ dependencies {
     implementation libs.fabric.api
     implementation 'dev.kizuna.meridian.vanilla:fabric'
     implementation project(':server')
+    // BS3D 的持物手登记口；运行时由完整装配装入，这里只编译时读。
+    compileOnly('dev.kizuna.backpack3d:server') { transitive = false }
     include project(':server')
     include implementation('local.meridian:server')
     // 版本目录条目是 Provider，implementation 不返回依赖对象，嵌套声明单独写。
@@ -46,6 +48,7 @@ dependencies {
     gametestImplementation testFixtures('dev.kizuna.meridian.technique:fabric')
     // 伤势用例走伤害附属的指定部位入口，它的返回类型在伤害附属的 server 模块里。
     gametestImplementation 'dev.kizuna.meridian.vanilla:server'
+    gametestImplementation('dev.kizuna.backpack3d:server') { transitive = false }
 }
 def gametestDirectory = providers.gradleProperty('gametestRunDir').getOrElse('build/gametest')
 def configuredGametestDirectory = providers.gradleProperty('configuredGametestRunDir')

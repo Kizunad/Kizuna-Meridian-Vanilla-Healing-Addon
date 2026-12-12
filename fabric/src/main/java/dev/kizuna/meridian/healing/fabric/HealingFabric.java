@@ -46,6 +46,7 @@ public final class HealingFabric implements ModInitializer {
                 FabricLoader.getInstance().getEntrypoints("meridian_health_host", BodyHealthHost.class),
                 FabricLoader.getInstance().getEntrypoints("meridian_activity_host", BodyActivityHost.class));
         InjuryEffects.register();
+        HealingHandUse.register();
         VanillaDamageFabric.registerDamageScope(new VanillaDamageFabric.DamageScope() {
             @Override
             public void enter(LivingEntity entity) {

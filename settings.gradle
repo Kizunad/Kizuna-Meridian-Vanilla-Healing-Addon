@@ -21,3 +21,6 @@ kizunaWorkspace.includeSource('vanilla-damage', [
         fabric: 'dev.kizuna.meridian.vanilla:fabric',
         server: 'dev.kizuna.meridian.vanilla:server'
 ])
+
+// 「这只手能不能持物」登记给 BS3D 的 HandUse：伤残手的规则只在本附属一处。
+kizunaWorkspace.includeSource('bs3d', [server: 'dev.kizuna.backpack3d:server', client: 'dev.kizuna.backpack3d:client'])

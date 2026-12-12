@@ -15,5 +15,7 @@
   "effect.meridian_vanilla_healing.neck_injury.note": "A wounded neck pulls at every effort; both hands work at less than full strength.",
   "effect.meridian_vanilla_healing.dizziness": "Dizziness",
   "effect.meridian_vanilla_healing.dizziness.note": "A heavy blow to the head leaves it swimming; less qi is drawn in with each breath.",
-  "status_group.meridian_vanilla_healing.injury": "Injuries"
+  "status_group.meridian_vanilla_healing.injury": "Injuries",
+  "meridian_vanilla_healing.hand_use.right_crippled": "Right: Crippled Hand; cannot hold",
+  "meridian_vanilla_healing.hand_use.left_crippled": "Left: Crippled Hand; cannot hold"
 }
