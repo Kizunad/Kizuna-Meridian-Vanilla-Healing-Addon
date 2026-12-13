@@ -1,5 +1,6 @@
 package dev.kizuna.meridian.healing.fabric;
 
+import dev.kizuna.meridian.healing.aging.Aging;
 import dev.kizuna.meridian.healing.injury.Injuries;
 import dev.kizuna.meridian.healing.injury.InjuryBurden;
 import dev.kizuna.meridian.healing.injury.InjuryConfig;
@@ -51,6 +52,7 @@ public final class InjuryFabric {
         InjuryTracker tracker = ((InjuryEntityAccess) entity).meridian$injuries();
         Injuries injuries = Injuries.assess(body, config, HealingTreatments.tierFloors(entity, body));
         tracker.burden = injuries.burden(config, entity.getMainArm() == HumanoidArm.LEFT);
+        tracker.agingTier = Aging.tier(body, HealingFabric.config().aging());
         tracker.body = body;
         tracker.dirty = true;
         double head = headHp(body, config);
@@ -110,6 +112,8 @@ public final class InjuryFabric {
         for (InjurySign sign : InjurySign.values()) {
             tracker.effects.show(entity, InjuryEffects.holder(sign), burden.signs().get(sign));
         }
+        Integer aging = tracker.agingTier == Aging.NONE ? null : tracker.agingTier - 1;
+        tracker.effects.showVisible(entity, AgingEffect.holder(), aging);
         if (burden.blind()) {
             tracker.effects.show(entity, MobEffects.BLINDNESS, 0);
         } else {

@@ -14,6 +14,8 @@ public final class InjuryTracker {
     /** 伤势重新算过，还没落到实体上。 */
     boolean dirty;
     double headHp = UNSEEN;
+    /** 衰老档位，0 是不衰老，1 到 3 是 Ⅰ 到 Ⅲ。 */
+    int agingTier;
     boolean nauseaPending;
 
     public InjuryBurden burden() {
@@ -25,6 +27,7 @@ public final class InjuryTracker {
         body = null;
         dirty = false;
         headHp = UNSEEN;
+        agingTier = 0;
         nauseaPending = false;
     }
 }

@@ -17,5 +17,9 @@
   "effect.meridian_vanilla_healing.dizziness.note": "头上挨了重的，昏沉发晕，吐纳时纳进来的真元少了。",
   "status_group.meridian_vanilla_healing.injury": "伤势",
   "meridian_vanilla_healing.hand_use.right_crippled": "右手：手废，无法持物",
-  "meridian_vanilla_healing.hand_use.left_crippled": "左手：手废，无法持物"
+  "meridian_vanilla_healing.hand_use.left_crippled": "左手：手废，无法持物",
+  "effect.meridian_vanilla_healing.aging": "衰老",
+  "effect.meridian_vanilla_healing.aging.note.1": "暮气悄然漫上浑身肌理，往昔转瞬即愈的伤势，如今总要多费些工夫方能平复。",
+  "effect.meridian_vanilla_healing.aging.note.2": "衰朽之意深深渗进筋骨，即便日日安神静养，外伤留下的裂口仍旧迟迟难合。",
+  "effect.meridian_vanilla_healing.aging.note.3": "这副身躯已近油尽灯枯，干涸的血肉难再受用滋养，伤痕一日慢过一日地愈合。"
 }

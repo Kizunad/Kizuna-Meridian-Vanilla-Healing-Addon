@@ -17,5 +17,9 @@
   "effect.meridian_vanilla_healing.dizziness.note": "A heavy blow to the head leaves it swimming; less qi is drawn in with each breath.",
   "status_group.meridian_vanilla_healing.injury": "Injuries",
   "meridian_vanilla_healing.hand_use.right_crippled": "Right: Crippled Hand; cannot hold",
-  "meridian_vanilla_healing.hand_use.left_crippled": "Left: Crippled Hand; cannot hold"
+  "meridian_vanilla_healing.hand_use.left_crippled": "Left: Crippled Hand; cannot hold",
+  "effect.meridian_vanilla_healing.aging": "Senescence",
+  "effect.meridian_vanilla_healing.aging.note.1": "A quiet twilight creeps through the flesh; wounds that once healed in a blink now linger before mending.",
+  "effect.meridian_vanilla_healing.aging.note.2": "Senescence has sunk deep into sinew and bone, so that even with daily rest and quiet care, open wounds linger long before closing.",
+  "effect.meridian_vanilla_healing.aging.note.3": "This body is a guttering lamp; parched flesh struggles to take nourishment, and every wound is slow to knit."
 }

@@ -570,7 +570,23 @@ public final class HealingGameTest implements BodyHealthHost {
         HealingFabric.refresh(entity);
     }
 
+    /** 样例身体的寿命上限（生物秒）；测试宿主不推进年龄，登记时给多少就一直是多少。 */
+    static final double LIFESPAN_SECONDS = 1000;
+
+    /** 给实体登记一具单部位样例身体（上限 100），寿元已用掉 usedRatio，并同步一次；衰老用例用它。 */
+    static void bindAged(LivingEntity entity, double hp, double usedRatio) {
+        registerBody(entity, Map.of("section_0", hp), usedRatio * LIFESPAN_SECONDS);
+        if (entity.level().getEntity(entity.getId()) != entity) {
+            entity.level().addFreshEntity(entity);
+        }
+        HealingFabric.refresh(entity);
+    }
+
     private static void registerBody(LivingEntity entity, Map<String, Double> hp) {
+        registerBody(entity, hp, 0);
+    }
+
+    private static void registerBody(LivingEntity entity, Map<String, Double> hp, double ageSeconds) {
         var parts = new ArrayList<Anatomy.PartDefinition>();
         var states = new ArrayList<AnatomyState.Part>();
         for (var entry : hp.entrySet()) {
@@ -581,7 +597,7 @@ public final class HealingGameTest implements BodyHealthHost {
         var structure = new BodyStructure(parts, List.of(), List.of(), List.of(), List.of());
         STORE.registerBody(new BodySnapshot(BodySnapshot.CURRENT_SCHEMA_VERSION, new BodyId(entity.getStringUUID()),
                 new BodyTemplate.Reference(new DefinitionId("sample:creature"), 1), structure, Realm.WANDERING_QI,
-                states, List.of(), List.of(), List.of(), List.of(), new VitalityState(0, 1000, 0, false),
+                states, List.of(), List.of(), List.of(), List.of(), new VitalityState(ageSeconds, LIFESPAN_SECONDS, 0, false),
                 new TimeCursor(new DefinitionId("sample:world"), "epoch", 0), 0));
     }
 

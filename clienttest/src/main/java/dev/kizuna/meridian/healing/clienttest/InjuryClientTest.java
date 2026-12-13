@@ -31,7 +31,8 @@ import net.minecraft.world.phys.Vec3;
  * 伤势的连拍，一次录一段（-PclienttestClip）：
  * leg 三个卫道士并排往前走，一个没伤、一个腿受伤、一个腿归零，看谁落在后面；
  * hand 拿斧子的卫道士右手被打到零，斧子掉在脚下；
- * vital 两个卫道士，一个颈被打到零、一个胸被打到零，都当场倒下。
+ * vital 两个卫道士，一个颈被打到零、一个胸被打到零，都当场倒下；
+ * aging 衰老三档的背包状态栏悬停各一张（见 {@link AgingShots}）。
  * 卫道士用正式的生成命令出生，身上是真的人体；伤害走伤害附属的指定部位入口，和功法打在身上是同一条路。
  * 镜头是旁观模式的玩家；游戏冻结后一 tick 放行一次、拍一张。
  */
@@ -80,6 +81,7 @@ public final class InjuryClientTest implements FabricClientGameTest {
                 case "leg" -> leg(context, world, base);
                 case "hand" -> hand(context, world, base);
                 case "vital" -> vital(context, world, base);
+                case "aging" -> AgingShots.shoot(context, world);
                 default -> throw new IllegalArgumentException("没有这一段连拍：" + clip);
             }
             command(world, "tick unfreeze");

@@ -17,6 +17,15 @@ public final class InjuryStatusEffects {
     private final Map<Holder<MobEffect>, MobEffectInstance> owned = new HashMap<>();
 
     void show(LivingEntity entity, Holder<MobEffect> type, Integer amplifier) {
+        show(entity, type, amplifier, false);
+    }
+
+    /** 和 {@link #show} 一样，但带淡淡的环境粒子（衰老这类看得出来的状态）。 */
+    void showVisible(LivingEntity entity, Holder<MobEffect> type, Integer amplifier) {
+        show(entity, type, amplifier, true);
+    }
+
+    private void show(LivingEntity entity, Holder<MobEffect> type, Integer amplifier, boolean particles) {
         MobEffectInstance current = entity.getEffect(type);
         if (current != null && current != owned.get(type)) {
             return;
@@ -25,7 +34,7 @@ public final class InjuryStatusEffects {
             removeOwned(entity, type);
         } else if (current == null || current.getAmplifier() != amplifier) {
             var standing = new MobEffectInstance(type, MobEffectInstance.INFINITE_DURATION, amplifier,
-                    true /* ambient */, false /* visible */, true /* showIcon */);
+                    true /* ambient */, particles /* visible */, true /* showIcon */);
             apply(entity, standing);
         }
     }
@@ -79,6 +88,7 @@ public final class InjuryStatusEffects {
         for (InjurySign sign : InjurySign.values()) {
             restoreActive(entity, InjuryEffects.holder(sign), ids);
         }
+        restoreActive(entity, AgingEffect.holder(), ids);
         restoreActive(entity, MobEffects.BLINDNESS, ids);
         restoreActive(entity, MobEffects.NAUSEA, ids);
     }

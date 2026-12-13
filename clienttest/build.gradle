@@ -1,6 +1,6 @@
 plugins { id 'net.fabricmc.fabric-loom' }
 
-description = '伤势的真实客户端连拍，合成录像给人看。一次只录一段，-PclienttestClip 选：leg（腿伤变慢）、hand（手归零兵器掉地）、vital（颈、胸归零当场死）。'
+description = '伤势的真实客户端连拍，合成录像给人看。一次只录一段，-PclienttestClip 选：leg（腿伤变慢）、hand（手归零兵器掉地）、vital（颈、胸归零当场死）、aging（衰老三档的背包悬停截图）。'
 
 repositories { maven { url = 'https://maven.fabricmc.net/' } }
 
@@ -14,6 +14,10 @@ dependencies {
     // 连拍里的伤害走伤害附属的指定部位入口；运行时由完整装配装入一次。
     compileOnly('dev.kizuna.meridian.vanilla:fabric') { transitive = false }
     compileOnly 'dev.kizuna.meridian.vanilla:server'
+    // 衰老那段要找状态栏的格子，读背包界面框架的排版结果；运行时由完整装配装入。
+    compileOnly 'dev.kizuna.inventoryui:kizuna-inventory-ui-framework'
+    // 那个框架编译期要 owo（它给原版物品注入了 owo 的接口，不带上就读不了 ItemStack 相关的类）。
+    compileOnly libs.owo
 }
 
 apply from: new File(kizunaWorkspace.directory('framework'), 'scripts/full-assembly.gradle')
