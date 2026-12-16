@@ -35,6 +35,8 @@ public final class CrippledHandConjureGameTest {
     private static final int BIRTH_TICKS = 5;
     /** 打完手等身体同步、伤势挂上。 */
     private static final int SETTLE_TICKS = 2;
+    /** 掉过一次以后再看一阵：断手每刻都在查，这么久里再有东西进手就会再掉。 */
+    private static final int RECHECK_TICKS = 100;
     /** 商人喝一瓶药 32 tick；给足几轮，手废的那只照原来的毛病早该掉好几瓶了。 */
     private static final int TRADER_WATCH_TICKS = 300;
     /** 着火的女巫每 tick 有 15% 起意喝防火药，一瓶 32 tick。 */
@@ -128,6 +130,35 @@ public final class CrippledHandConjureGameTest {
                 context.assertTrue(!crippled.isUsingItem(), "废了的手还举得起盾");
                 dropped(context, crippled, Items.IRON_AXE).forEach(ItemEntity::discard);
                 context.succeed();
+            });
+        });
+    }
+
+    @GameTest(maxTicks = TIMEOUT)
+    public void crippledHandDropsZeroChanceWeaponOnce(GameTestHelper context) {
+        // 剧情人物的兵器掉落率是 0（打死不掉），但手断了要掉下来、玩家能缴械（用户 12-16 定「掉一次」）。
+        // 卫道士主手铁剑、副手盾，掉落率都设 0；两只手都打废。剑掉在脚下正好一把，盾（道具）留在手里；
+        // 再等一阵，地上还是一把、手里还是空的（没人再往手里放东西就不会再掉）。
+        Mob crippled = mob(context, EntityTypes.VINDICATOR, RIGHT_SPOT);
+        crippled.setNoAi(true /* aiDisabled */);
+        crippled.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.IRON_SWORD));
+        crippled.setDropChance(EquipmentSlot.MAINHAND, 0);
+        crippled.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.SHIELD));
+        crippled.setDropChance(EquipmentSlot.OFFHAND, 0);
+        context.runAfterDelay(BIRTH_TICKS, () -> {
+            cripple(crippled);
+            hit(crippled, "left_hand", LEFT_HAND_HP);
+            context.runAfterDelay(SETTLE_TICKS, () -> {
+                context.assertTrue(crippled.getMainHandItem().isEmpty(), "掉落率为 0 的铁剑还在废了的手里");
+                context.assertTrue(dropped(context, crippled, Items.IRON_SWORD).size() == 1, "地上应当正好一把铁剑");
+                context.assertTrue(crippled.getOffhandItem().is(Items.SHIELD), "掉落率为 0 的盾（道具）不该掉");
+                context.runAfterDelay(RECHECK_TICKS, () -> {
+                    context.assertTrue(dropped(context, crippled, Items.IRON_SWORD).size() == 1,
+                            "再等一阵地上不该多出铁剑");
+                    context.assertTrue(crippled.getMainHandItem().isEmpty(), "没人补发，手里应当一直空着");
+                    dropped(context, crippled, Items.IRON_SWORD).forEach(ItemEntity::discard);
+                    context.succeed();
+                });
             });
         });
     }

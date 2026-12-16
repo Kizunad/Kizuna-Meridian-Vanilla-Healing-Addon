@@ -8,6 +8,7 @@ import dev.kizuna.meridian.healing.injury.InjuryGroup;
 import dev.kizuna.meridian.healing.injury.InjurySign;
 import dev.kizuna.meridian.protocol.pb.BodyMessages.BodySnapshot;
 import net.minecraft.core.Holder;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
@@ -157,10 +158,12 @@ public final class InjuryFabric {
 
     private static void drop(LivingEntity entity, InteractionHand hand) {
         // 这只手归零了，拿不住东西：手里的掉在脚下。之后再放进这只手的也一样掉。
-        // 生物这只手的掉落率是 0（货郎的收纳袋、剧情道具）时不掉：这类东西本来就不从生物身上流出去，掉了就能刷。
-        // 它留在手里，只是这只手用不了（见 cannotHold 和 startUsingItem 的拦截）。
+        // 生物这只手的掉落率是 0 的道具（货郎的收纳袋、行商担子、来客手里的葫芦）不掉：这类东西本来就不从生物身上流出去，
+        // 掉了就能刷；它留在手里，只是这只手用不了（见 cannotHold 和 startUsingItem 的拦截）。
+        // 兵器例外：剧情人物的兵器掉落率也是 0（打死不掉），但手断了照样掉下来，玩家能缴械（用户 12-16 定「掉一次」）。
+        // 只掉一次靠发兵器的一方：兵器只在到场时发，掉了不再补。
         ItemStack held = entity.getItemInHand(hand);
-        if (held.isEmpty() || neverDrops(entity, hand)) {
+        if (held.isEmpty() || keepsInHand(entity, hand, held)) {
             return;
         }
         entity.setItemInHand(hand, ItemStack.EMPTY);
@@ -170,9 +173,11 @@ public final class InjuryFabric {
         }
     }
 
-    private static boolean neverDrops(LivingEntity entity, InteractionHand hand) {
+    /** 断手也不脱手的：生物掉落率为 0 的槽里拿的不是兵器（兵器认原版的兵器组件：剑、斧、矛、刀都有）。 */
+    static boolean keepsInHand(LivingEntity entity, InteractionHand hand, ItemStack held) {
         EquipmentSlot slot = hand == InteractionHand.MAIN_HAND ? EquipmentSlot.MAINHAND : EquipmentSlot.OFFHAND;
-        return entity instanceof Mob mob && mob.getDropChances().byEquipment(slot) <= 0;
+        return entity instanceof Mob mob && mob.getDropChances().byEquipment(slot) <= 0
+                && !held.has(DataComponents.WEAPON);
     }
 
     /** 这个装备槽是不是一只归零了的手：是的话什么也拿不住，生物也不往里捡东西。 */
