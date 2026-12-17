@@ -37,18 +37,22 @@ public final class HealingBridge {
 
     public Optional<Binding> inspect(String subjectId) {
         // 全部宿主都检查一次以确认唯一归属；明确未绑定才允许原版路径。
-        var request = HealthHostRequest.newBuilder().setProtocolVersion(1).setRequestId(UUID.randomUUID().toString())
-                .setSubjectId(subjectId).setInspect(true).build();
+        // 走宿主的进程内查询，不再每次打包、校验再解开；宿主拒绝照旧不当作未绑定。
         Binding binding = null;
         for (BodyHealthHost host : hosts) {
-            HealthHostResponse response = exchange(host, request);
-            if (response.hasUnbound()) {
+            Optional<BodySnapshot> body;
+            try {
+                body = host.inspect(subjectId);
+            } catch (BodyHealthHost.Rejected rejected) {
+                throw new HealingErrors.HostRejected(rejected.code());
+            }
+            if (body.isEmpty()) {
                 continue;
             }
             if (binding != null) {
                 throw HealingErrors.invalid(HealingErrors.HOST);
             }
-            binding = new Binding(subjectId, host, response.getBody());
+            binding = new Binding(subjectId, host, body.get());
         }
         return Optional.ofNullable(binding);
     }

@@ -11,7 +11,8 @@
       "dev.kizuna.meridian.healing.test.InjuryUnbindGameTest",
       "dev.kizuna.meridian.healing.test.CrippledHandConjureGameTest",
       "dev.kizuna.meridian.healing.test.HandUseGameTest",
-      "dev.kizuna.meridian.healing.test.AgingGameTest"
+      "dev.kizuna.meridian.healing.test.AgingGameTest",
+      "dev.kizuna.meridian.healing.test.HealingInspectGameTest"
     ],
     "meridian_health_host": ["dev.kizuna.meridian.healing.test.HealingGameTest"]
   }
