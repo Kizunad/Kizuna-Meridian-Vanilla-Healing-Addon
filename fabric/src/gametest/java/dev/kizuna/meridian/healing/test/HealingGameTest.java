@@ -11,12 +11,20 @@ import dev.kizuna.meridian.core.Realm;
 import dev.kizuna.meridian.core.TimeCursor;
 import dev.kizuna.meridian.core.VitalityState;
 import dev.kizuna.meridian.healing.HealingRules;
+import dev.kizuna.meridian.healing.fabric.HealingDamageIntegration;
 import dev.kizuna.meridian.healing.fabric.HealingEntityAccess;
 import dev.kizuna.meridian.healing.fabric.HealingFabric;
 import dev.kizuna.meridian.protocol.BodyProtobuf;
+import dev.kizuna.meridian.protocol.DamageIntegrationProtobuf;
 import dev.kizuna.meridian.protocol.HealthHostProtobuf;
 import dev.kizuna.meridian.protocol.MeridianProtocol;
+import dev.kizuna.meridian.protocol.pb.BodyMessages.HealthTarget;
+import dev.kizuna.meridian.protocol.pb.HealthHostMessages.DamageIntegrationCommit;
+import dev.kizuna.meridian.protocol.pb.HealthHostMessages.DamageIntegrationContext;
+import dev.kizuna.meridian.protocol.pb.HealthHostMessages.DamageIntegrationPlan;
 import dev.kizuna.meridian.protocol.pb.HealthHostMessages.HealthHostResponse;
+import dev.kizuna.meridian.protocol.pb.HealthMessages.DamageBody;
+import dev.kizuna.meridian.protocol.pb.HealthMessages.DamageKind;
 import dev.kizuna.meridian.protocol.pb.MeridianMessages.FailureCode;
 import dev.kizuna.meridian.protocol.pb.MeridianMessages.RequestFailure;
 import dev.kizuna.meridian.protocol.pb.MeridianMessages.TimeAdvanceMode;
@@ -312,6 +320,52 @@ public final class HealingGameTest implements BodyHealthHost {
         doomed.hurt(doomed.damageSources().fellOutOfWorld(), 10);
         context.assertTrue(body(doomed).vitality().dead() && !doomed.isAlive(), "虚空伤害仍绕过图腾");
         context.assertTrue(!doomed.getOffhandItem().isEmpty(), "禁用图腾来源不消耗图腾");
+        context.succeed();
+    }
+
+    @GameTest(maxTicks = DEFAULT_TIMEOUT)
+    public void objectAndByteDamageEntriesAgree(GameTestHelper context) {
+        // 伤害集成的字节入口和对象入口：黄心、图腾状况相同的两只牛，方案相同，提交后扣的黄心也相同。
+        var integration = new HealingDamageIntegration();
+        float[] left = new float[2];
+        DamageIntegrationPlan[] plans = new DamageIntegrationPlan[2];
+        for (int entry = 0; entry < 2; entry++) {
+            boolean bytes = entry == 0;
+            var cow = context.spawn(EntityTypes.COW, 2 + entry, 2, 2);
+            cow.setNoAi(true /* noAi */);
+            bind(cow, 100, 100);
+            cow.addEffect(new MobEffectInstance(MobEffects.ABSORPTION, EFFECT_TICKS, 0));
+            cow.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.TOTEM_OF_UNDYING));
+            float before = cow.getAbsorptionAmount();
+            var body = BodyProtobuf.toMessage(body(cow));
+            var damage = DamageBody.newBuilder().setSourceId("meridian_healing_test:hit")
+                    .setDamageType("minecraft:fall").setKind(DamageKind.BLUNT).setDamageHp(before)
+                    .setHit(HealthTarget.newBuilder().setPartId(body.getStructure().getParts(0).getId()));
+            var request = DamageIntegrationContext.newBuilder().setSubjectId(cow.getStringUUID()).setBody(body)
+                    .setDamage(damage).setBypassesDeathProtection(false).build();
+            HealingFabric.beginDamage(cow);
+            try {
+                plans[entry] = bytes
+                        ? DamageIntegrationProtobuf.decodePlan(
+                                integration.prepare(DamageIntegrationProtobuf.encodeContext(request)))
+                        : integration.prepare(request);
+                var commit = DamageIntegrationCommit.newBuilder().setContext(request).setPlan(plans[entry])
+                        .setBody(body).setDeathPrevented(false).build();
+                if (bytes) {
+                    integration.committed(DamageIntegrationProtobuf.encodeCommit(commit));
+                } else {
+                    integration.committed(commit);
+                }
+            } finally {
+                HealingFabric.endDamage(cow);
+            }
+            left[entry] = cow.getAbsorptionAmount();
+            context.assertTrue(left[entry] < before, "提交后该扣黄心");
+        }
+        context.assertTrue(plans[0].equals(plans[1]), "两个入口方案不同：" + plans[0] + " / " + plans[1]);
+        context.assertTrue(plans[0].getRemainingDamageHp() > 0, "这一下该有黄心挡不完的剩余");
+        context.assertTrue(plans[0].hasDeathProtection() == HealingFabric.config().totemEnabled(), "图腾方案符合配置");
+        context.assertTrue(left[0] == left[1], "两个入口扣的黄心不同：" + left[0] + " / " + left[1]);
         context.succeed();
     }
 

@@ -2,6 +2,8 @@ package dev.kizuna.meridian.healing.fabric;
 
 import dev.kizuna.meridian.healing.HealingRules;
 import dev.kizuna.meridian.protocol.DamageIntegrationProtobuf;
+import dev.kizuna.meridian.protocol.pb.HealthHostMessages.DamageIntegrationCommit;
+import dev.kizuna.meridian.protocol.pb.HealthHostMessages.DamageIntegrationContext;
 import dev.kizuna.meridian.protocol.pb.HealthHostMessages.DamageIntegrationPlan;
 import dev.kizuna.meridian.server.BodyDamageIntegration;
 import net.minecraft.world.item.Items;
@@ -10,8 +12,13 @@ import net.minecraft.world.item.Items;
 public final class HealingDamageIntegration implements BodyDamageIntegration {
     @Override
     public byte[] prepare(byte[] payload) {
+        // 字节入口照旧整份校验，再走同一套规则。
+        return DamageIntegrationProtobuf.encodePlan(prepare(DamageIntegrationProtobuf.decodeContext(payload)));
+    }
+
+    @Override
+    public DamageIntegrationPlan prepare(DamageIntegrationContext context) {
         // 准备阶段只读取余额和持有物，不先扣黄心或消费图腾。
-        var context = DamageIntegrationProtobuf.decodeContext(payload);
         var entity = HealingFabric.damageEntity(context.getSubjectId());
         var state = ((HealingEntityAccess) entity).meridian$effects();
         state.bind(context.getBody());
@@ -26,13 +33,18 @@ public final class HealingDamageIntegration implements BodyDamageIntegration {
         if (remaining > 0 && config.totemEnabled() && holdingTotem && !context.getBypassesDeathProtection()) {
             plan.setDeathProtection(HealingRules.totemProtection(context.getBody(), config.totemMinimumRatio()));
         }
-        return DamageIntegrationProtobuf.encodePlan(plan.build());
+        return plan.build();
     }
 
     @Override
     public void committed(byte[] payload) {
+        // 字节入口照旧整份校验，再走同一套规则。
+        committed(DamageIntegrationProtobuf.decodeCommit(payload));
+    }
+
+    @Override
+    public void committed(DamageIntegrationCommit commit) {
         // 身体成功提交后才扣本部位黄心；死亡时清除余量，图腾副作用由伤害接线复用原版。
-        var commit = DamageIntegrationProtobuf.decodeCommit(payload);
         var entity = HealingFabric.damageEntity(commit.getContext().getSubjectId());
         var state = ((HealingEntityAccess) entity).meridian$effects();
         double absorbed = commit.getContext().getDamage().getDamageHp() - commit.getPlan().getRemainingDamageHp();
