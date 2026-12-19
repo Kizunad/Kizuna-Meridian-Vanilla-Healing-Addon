@@ -98,8 +98,8 @@ public final class HealingBridge {
 
     private static HealthHostResponse exchange(BodyHealthHost host, HealthHostRequest request) {
         // 不把协议拒绝视为未绑定，避免核心失败后依然产生原版回血。
-        HealthHostResponse response = HealthHostProtobuf.decodeResponse(
-                host.exchange(HealthHostProtobuf.encodeRequest(request)));
+        // 走宿主的进程内对象入口：宿主不再把整份身体编成字节、这边也不再解开一遍；请求号和失败照旧核。
+        HealthHostResponse response = host.handle(request);
         if (!response.getRequestId().equals(request.getRequestId())) {
             throw HealingErrors.invalid(HealingErrors.HOST);
         }
