@@ -124,7 +124,7 @@ public final class HealingFabric implements ModInitializer {
 
     public static boolean boundForRule(LivingEntity entity) {
         // 原版饥饿每 tick 都读自然回血规则；宿主查询会结清身体并写一条回执，不能每 tick 做。
-        // 归属沿用最近一次查询：每秒刷新、每次治疗和伤害都会重新查询并覆盖它，只有不知道时才查。
+        // 归属沿用最近一次查询：定时刷新、每次治疗和伤害都会重新查询并覆盖它，只有不知道时才查。
         if (!canSynchronize(entity)) {
             return false;
         }
@@ -290,7 +290,7 @@ public final class HealingFabric implements ModInitializer {
     }
 
     public static void refresh(LivingEntity entity) {
-        // 每秒及效果边界对齐显示；没有差异时只查询，不产生核心 apply 或回执。
+        // 定时（玩家每秒、有身体的生物 5 秒）及效果边界对齐显示；没有差异时只查询，不产生核心 apply 或回执。
         if (!canSynchronize(entity) || ((HealingEntityAccess) entity).meridian$healthPaused()) {
             return;
         }
@@ -316,7 +316,7 @@ public final class HealingFabric implements ModInitializer {
             }
             sync(entity, body);
         } catch (RuntimeException failure) {
-            // 宿主查询本身出错：不留着「待刷新」逐 tick 重查，交给每秒的定时刷新再试。
+            // 宿主查询本身出错：不留着「待刷新」逐 tick 重查，交给一秒后的定时刷新再试。
             if (((HealingEntityAccess) entity).meridian$bindingFailed()) {
                 ((HealingEntityAccess) entity).meridian$clearRefreshPending();
             }

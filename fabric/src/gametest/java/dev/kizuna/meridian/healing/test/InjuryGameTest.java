@@ -44,8 +44,8 @@ public final class InjuryGameTest {
     private static final int SETTLE_TICKS = 2;
     /** 出生后等类人附属绑好身体、治疗附属第一次同步。 */
     private static final int BIRTH_TICKS = 5;
-    /** 效果被人单独清掉后，最迟下一次每秒同步时挂回来。 */
-    private static final int RESYNC_TICKS = 25;
+    /** 效果被人单独清掉后，生物最迟 5 秒后的下一次定时同步挂回来。 */
+    private static final int RESYNC_TICKS = 105;
     /** 掉下来的东西 40 tick 内捡不起来；再多等一会儿，看会捡东西的生物捡不捡。 */
     private static final int PICKUP_WATCH_TICKS = 60;
     /** 旧修正只剩一秒，在实体处理的两 tick 内不会自然到期。 */
@@ -206,8 +206,8 @@ public final class InjuryGameTest {
     }
 
     @GameTest(maxTicks = TIMEOUT)
-    public void milkLeavesInjuriesAndASingledOutClearComesBackWithinASecond(GameTestHelper context) {
-        // 牛奶（清除全部效果）：腿伤留着，别的效果（这里是速度）照常清掉。单独点名清掉腿伤的，一秒多以后又挂回来。
+    public void milkLeavesInjuriesAndASingledOutClearComesBackWithinFiveSeconds(GameTestHelper context) {
+        // 牛奶（清除全部效果）：腿伤留着，别的效果（这里是速度）照常清掉。单独点名清掉腿伤的，最迟 5 秒多以后又挂回来。
         Vindicator vindicator = vindicator(context, SPOT);
         context.runAfterDelay(BIRTH_TICKS, () -> {
             hit(vindicator, "left_thigh", 13);

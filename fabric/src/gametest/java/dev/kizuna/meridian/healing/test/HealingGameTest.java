@@ -93,8 +93,13 @@ public final class HealingGameTest implements BodyHealthHost {
     /** 每次归属查询是从哪条路来的（第一个不在桥和测试宿主里的 Kizuna 调用处），失败时一起打出来。 */
     private static final Map<String, List<String>> SUBJECT_LOOKUP_CALLERS = new HashMap<>();
     private static final String KIZUNA_PACKAGE = "dev.kizuna.";
-    private static final int PROBE_WATCH_TICKS = 61;
-    private static final int PROBE_WATCH_SECONDS = 3;
+    /** 10 秒多一点：5 秒一次的对齐必有两次。 */
+    private static final int MOB_SYNC_WATCH_TICKS = 210;
+    /** 5 秒多一点：每具身体必轮到一次。 */
+    private static final int STAGGER_WATCH_TICKS = 105;
+    private static final int MOB_SYNC_TIMEOUT = 260;
+    private static final int STAGGERED_MOBS = 5;
+    private static final int PLAYER_WATCH_SECONDS = 3;
     private static final int PAUSED_TICKS = 41;
     private static final int EFFECT_TICKS = 100;
     private static final BlockPos UNDEAD_SPAWN = new BlockPos(4, 2, 4);
@@ -466,9 +471,9 @@ public final class HealingGameTest implements BodyHealthHost {
         context.succeed();
     }
 
-    @GameTest(maxTicks = DEFAULT_TIMEOUT)
-    public void unboundMobIsProbedRarelyWhileBoundMobRefreshesEverySecond(GameTestHelper context) {
-        // 没有身体的生物 10 秒才重新探测一次归属；有身体的照旧每秒刷新，血条行为不变。
+    @GameTest(maxTicks = MOB_SYNC_TIMEOUT)
+    public void unboundMobIsProbedRarelyWhileBoundMobRefreshesEveryFiveSeconds(GameTestHelper context) {
+        // 没有身体的生物 10 秒才重新探测一次归属；有身体的 5 秒定时对齐一次，不是每秒。
         var unbound = context.spawn(EntityTypes.COW, new BlockPos(1, 1, 1));
         var bound = context.spawn(EntityTypes.PIG, new BlockPos(3, 1, 1));
         unbound.setNoAi(true /* noAi */);
@@ -478,17 +483,69 @@ public final class HealingGameTest implements BodyHealthHost {
             int unboundBefore = queries(unbound);
             int boundBefore = queries(bound);
             context.assertTrue(unboundBefore > 0, "未绑定生物入世后没有探测过归属");
-            context.runAfterDelay(PROBE_WATCH_TICKS, () -> {
+            context.runAfterDelay(MOB_SYNC_WATCH_TICKS, () -> {
                 int unboundProbes = queries(unbound) - unboundBefore;
                 int boundRefreshes = queries(bound) - boundBefore;
                 unbound.discard();
                 bound.discard();
-                context.assertTrue(unboundProbes <= 1, "未绑定生物 3 秒内探测了 " + unboundProbes + " 次");
-                context.assertTrue(boundRefreshes >= PROBE_WATCH_SECONDS,
-                        "已绑定生物 3 秒内只刷新了 " + boundRefreshes + " 次");
+                context.assertTrue(unboundProbes <= 2, "未绑定生物 10 秒多里探测了 " + unboundProbes + " 次");
+                context.assertTrue(boundRefreshes >= 2 && boundRefreshes <= 3,
+                        "已绑定生物 10 秒多里应当定时对齐 2 到 3 次，实际 " + boundRefreshes + " 次");
                 context.succeed();
             });
         });
+    }
+
+    @GameTest(maxTicks = MOB_SYNC_TIMEOUT)
+    public void boundMobsSpawnedTogetherRefreshOnDifferentTicks(GameTestHelper context) {
+        // 同一刻入世的一批身体按实体号错开：5 秒里各对齐到，且没有两具落在同一刻。
+        var mobs = new ArrayList<LivingEntity>();
+        for (int index = 0; index < STAGGERED_MOBS; index++) {
+            var pig = context.spawn(EntityTypes.PIG, new BlockPos(1 + index, 1, 3));
+            pig.setNoAi(true /* noAi */);
+            bind(pig, 80, 80);
+            mobs.add(pig);
+        }
+        context.runAfterDelay(2, () -> watchStagger(context, mobs,
+                mobs.stream().mapToInt(HealingGameTest::queries).toArray(), new int[STAGGERED_MOBS], 0));
+    }
+
+    private static void watchStagger(GameTestHelper context, List<LivingEntity> mobs, int[] seen, int[] refreshed,
+                                     int tick) {
+        int together = 0;
+        for (int index = 0; index < seen.length; index++) {
+            int now = queries(mobs.get(index));
+            if (now > seen[index]) {
+                together++;
+                refreshed[index]++;
+            }
+            seen[index] = now;
+        }
+        context.assertTrue(together <= 1, "同一刻有 " + together + " 具身体一起定时对齐");
+        if (tick < STAGGER_WATCH_TICKS) {
+            context.runAfterDelay(1, () -> watchStagger(context, mobs, seen, refreshed, tick + 1));
+            return;
+        }
+        mobs.forEach(LivingEntity::discard);
+        for (int count : refreshed) {
+            context.assertTrue(count >= 1, "5 秒多里有身体一次都没有对齐到");
+        }
+        context.succeed();
+    }
+
+    @GameTest(maxTicks = DEFAULT_TIMEOUT)
+    public void playerStillRefreshesEverySecond(GameTestHelper context) {
+        // 生物放慢以后，玩家照旧每秒对齐一次。
+        var player = TestPlayers.detached(context.getLevel(), "healing_every_second");
+        bind(player, 100, 100);
+        for (int second = 1; second <= PLAYER_WATCH_SECONDS; second++) {
+            int before = queries(player);
+            for (int tick = 0; tick < 20; tick++) {
+                advance(player);
+            }
+            context.assertTrue(queries(player) > before, "玩家第 " + second + " 秒没有对齐");
+        }
+        context.succeed();
     }
 
     private static void advance(net.minecraft.server.level.ServerPlayer player) {

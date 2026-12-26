@@ -28,6 +28,8 @@ import java.util.Collection;
 @Mixin(LivingEntity.class)
 public abstract class LivingEntityHealingMixin implements HealingEntityAccess {
     @Unique private static final int MERIDIAN_SYNC_TICKS = 20;
+    /** 有身体的非玩家实体隔这么多 tick 定时对齐一次；每次对齐都要结清整具身体。 */
+    @Unique private static final int MERIDIAN_MOB_SYNC_TICKS = 100;
     /** 上次查询是未绑定的非玩家实体，隔这么多 tick 才重新问一次宿主。 */
     @Unique private static final int MERIDIAN_UNBOUND_PROBE_TICKS = 200;
     @Unique private static final String MERIDIAN_EFFECTS_KEY = "MeridianHealingEffects";
@@ -99,7 +101,7 @@ public abstract class LivingEntityHealingMixin implements HealingEntityAccess {
 
     @Override
     public void meridian$rememberBinding(boolean bound) {
-        // 每次宿主查询成功都覆盖记忆；已绑定的实体和玩家靠每秒刷新保持新鲜，未绑定的生物 10 秒一次。
+        // 每次宿主查询成功都覆盖记忆；玩家每秒、已绑定的生物 5 秒、未绑定的生物 10 秒刷新一次。
         meridian$bindingKnown = true;
         meridian$lastBound = bound;
         meridian$bindingFailed = false;
@@ -198,22 +200,31 @@ public abstract class LivingEntityHealingMixin implements HealingEntityAccess {
 
     @Inject(method = "tick", at = @At("TAIL"))
     private void meridian$syncHealth(CallbackInfo callback) {
-        // 展示每秒对齐一次，治疗、伤害和效果变更另有即时更新入口。
+        // 展示定时对齐：玩家每秒一次，生物见下；治疗、伤害和效果变更另有即时更新入口。
         LivingEntity entity = (LivingEntity) (Object) this;
-        if (meridian$refreshPending || entity.tickCount % meridian$syncInterval(entity) == 0) {
+        if (meridian$refreshPending || meridian$syncDue(entity)) {
             HealingFabric.refresh(entity);
         }
     }
 
     @Unique
-    private int meridian$syncInterval(LivingEntity entity) {
-        // 没有身体的生物（牛、僵尸）占绝大多数，不必每秒向所有宿主探测一遍，10 秒问一次。
-        // 只在「上次查询成功且结论是未绑定」时放慢；查询失败会清掉记忆，治疗和伤害的当次查询会覆盖它，
-        // 一旦哪次查到已绑定就回到每秒。玩家的自然回血规则每 tick 读这份记忆，所以玩家始终每秒刷新。
-        if (meridian$bindingKnown && !meridian$lastBound && !(entity instanceof Player)) {
-            return MERIDIAN_UNBOUND_PROBE_TICKS;
+    private boolean meridian$syncDue(LivingEntity entity) {
+        // 玩家的自然回血规则每 tick 读归属记忆，所以玩家始终每秒刷新。
+        if (entity instanceof Player) {
+            return entity.tickCount % MERIDIAN_SYNC_TICKS == 0;
         }
-        return MERIDIAN_SYNC_TICKS;
+        // tickCount 不存档，同一刻入世的生物相位相同；加上实体号错开，一批身体不会挤在同一刻结清。
+        return (entity.tickCount + entity.getId()) % meridian$mobSyncInterval() == 0;
+    }
+
+    @Unique
+    private int meridian$mobSyncInterval() {
+        // 上次查询失败会清掉记忆，照旧一秒后重试。
+        if (!meridian$bindingKnown) {
+            return MERIDIAN_SYNC_TICKS;
+        }
+        // 没有身体的生物（牛、僵尸）占绝大多数，10 秒问一次；治疗和伤害的当次查询会覆盖这份记忆。
+        return meridian$lastBound ? MERIDIAN_MOB_SYNC_TICKS : MERIDIAN_UNBOUND_PROBE_TICKS;
     }
 
     @Inject(method = "onEffectAdded", at = @At("TAIL"))
