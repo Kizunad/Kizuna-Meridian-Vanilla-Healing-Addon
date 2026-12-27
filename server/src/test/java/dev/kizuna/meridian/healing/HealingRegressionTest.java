@@ -66,6 +66,17 @@ public class HealingRegressionTest {
         assertThrows(IllegalArgumentException.class, () -> HealingConfig.parse("natural_healing_multiplier = 2.0"));
     }
 
+    @Test
+    public void naturalHealingCostDefaultsToTheVanillaSix() {
+        // 老配置文件里没有这个键，也要照旧按 6 收。
+        assertEquals(6, HealingConfig.parse("").naturalExhaustionPerHp(), 0);
+        assertEquals(0.4, HealingConfig.parse("natural_healing_exhaustion_per_hp = 0.4").naturalExhaustionPerHp(), 0);
+        assertThrows(IllegalArgumentException.class,
+                () -> HealingConfig.parse("natural_healing_exhaustion_per_hp = -1.0"));
+        assertThrows(IllegalArgumentException.class,
+                () -> HealingConfig.parse("natural_healing_exhaustion_per_hp = 41.0"));
+    }
+
     private static dev.kizuna.meridian.protocol.pb.BodyMessages.BodySnapshot sample() {
         // 非人体三部位样例确保规则不会依赖人体模块名称或固定数量。
         var left = new Anatomy.PartId("left");

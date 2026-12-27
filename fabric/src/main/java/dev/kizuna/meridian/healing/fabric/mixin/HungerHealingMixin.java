@@ -50,9 +50,9 @@ public abstract class HungerHealingMixin {
 
     @Redirect(method = "tick", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/food/FoodData;addExhaustion(F)V"))
     private void meridian$actualExhaustion(FoodData manager, float vanillaExhaustion) {
-        // 饱食回血每实际恢复 1 点原版单位消耗 6 exhaustion，过量无效治疗不收费。
+        // 饱食回血每实际恢复 1 点原版单位按配置收 exhaustion（默认 6），过量无效治疗不收费。
         if (meridian$healed >= 0) {
-            manager.addExhaustion((float) (meridian$healed * 6));
+            manager.addExhaustion((float) (meridian$healed * HealingFabric.config().naturalExhaustionPerHp()));
             return;
         }
         manager.addExhaustion(vanillaExhaustion);

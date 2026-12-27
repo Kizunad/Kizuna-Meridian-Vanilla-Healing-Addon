@@ -20,7 +20,7 @@
 
 ## 自然回血与世界规则
 
-饱食度自然回血保留原版触发条件与计时，包括高饱和 10 tick、低饱和且饱食度至少 18 时 80 tick；默认将每次治疗量乘 `0.5`。饥饿消耗按实际成功恢复的原版 HP 单位乘 6 exhaustion，溢出无效部分不收费。
+饱食度自然回血保留原版触发条件与计时，包括高饱和 10 tick、低饱和且饱食度至少 18 时 80 tick；默认将每次治疗量乘 `0.5`。饥饿消耗按实际成功恢复的原版 HP 单位乘 `natural_healing_exhaustion_per_hp`（默认 6）计 exhaustion，溢出无效部分不收费。
 
 和平难度的每秒回血也走身体均分，保持原版单跳量。默认尊重和平难度和 `naturalRegeneration`。可以分别关闭遵守开关，仅调整已绑定实体的回血，不改变真实难度或额外开启自动补食。
 
@@ -48,6 +48,7 @@
 | `hp_per_vanilla_hp` | `1.0` | 每原版 HP 对应的身体 HP，须与伤害附属同名参数一致 |
 | `absorption_distribution` | `"shared"` | `shared` 均分原版总量，`per_part` 每部位全额 |
 | `natural_healing_multiplier` | `0.5` | 饱食度回血剂量倍率，范围 0–1 |
+| `natural_healing_exhaustion_per_hp` | `6.0` | 饱食回血每实际恢复 1 点原版 HP 扣的饥饿消耗，范围 0–40；越小，同样的饭回的血越多 |
 | `health_boost_changes_part_limits` | `false` | 生命提升是否增加身体部位上限 |
 | `totem_enabled` | `true` | 图腾是否可阻止本次身体死亡 |
 | `totem_minimum_hp_ratio` | `0.25` | 图腾保命各 HP 账户下限比例，范围大于 0 至 1 |

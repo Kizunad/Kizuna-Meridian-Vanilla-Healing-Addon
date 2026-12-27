@@ -13,6 +13,7 @@ import java.util.Set;
 
 /** 单位换算、分配策略、原版行为开关和伤势配置；部位名称只出现在配置文件里，代码不认识人体。 */
 public record HealingConfig(double hpPerVanillaHp, boolean sharedAbsorption, double naturalMultiplier,
+                            double naturalExhaustionPerHp,
                             boolean healthBoostChangesLimits, boolean totemEnabled, double totemMinimumRatio,
                             boolean respectPeaceful, boolean respectNaturalRegeneration, InjuryConfig injury,
                             AgingConfig aging) {
@@ -24,6 +25,7 @@ public record HealingConfig(double hpPerVanillaHp, boolean sharedAbsorption, dou
         // 极端值必须在载入时拒绝，不能等进入实体事件后才部分消耗资源。
         if (!Double.isFinite(hpPerVanillaHp) || hpPerVanillaHp <= 0
                 || !Double.isFinite(naturalMultiplier) || naturalMultiplier < 0 || naturalMultiplier > 1
+                || !Double.isFinite(naturalExhaustionPerHp) || naturalExhaustionPerHp < 0 || naturalExhaustionPerHp > 40
                 || !Double.isFinite(totemMinimumRatio) || totemMinimumRatio <= 0 || totemMinimumRatio > 1) {
             throw HealingErrors.invalid(HealingErrors.CONFIG);
         }
@@ -48,6 +50,7 @@ public record HealingConfig(double hpPerVanillaHp, boolean sharedAbsorption, dou
         // 显式列出允许的键，拼错配置不能静默落回默认值。
         var table = Toml.parse(text);
         Set<String> allowed = Set.of("hp_per_vanilla_hp", "absorption_distribution", "natural_healing_multiplier",
+                "natural_healing_exhaustion_per_hp",
                 "health_boost_changes_part_limits", "totem_enabled", "totem_minimum_hp_ratio",
                 "respect_peaceful_difficulty", "respect_natural_regeneration", INJURY, AGING);
         try {
@@ -60,6 +63,7 @@ public record HealingConfig(double hpPerVanillaHp, boolean sharedAbsorption, dou
             }
             return new HealingConfig(table.getDouble("hp_per_vanilla_hp", () -> 1.0), distribution.equals("shared"),
                     table.getDouble("natural_healing_multiplier", () -> 0.5),
+                    table.getDouble("natural_healing_exhaustion_per_hp", () -> 6.0),
                     table.getBoolean("health_boost_changes_part_limits", () -> false),
                     table.getBoolean("totem_enabled", () -> true), table.getDouble("totem_minimum_hp_ratio", () -> 0.25),
                     table.getBoolean("respect_peaceful_difficulty", () -> true),

@@ -3,6 +3,8 @@ hp_per_vanilla_hp = 1.0
 # shared：原版总量均分；per_part：每个部位各获得原版全额。
 absorption_distribution = "shared"
 natural_healing_multiplier = 0.5
+# 饱食回血每实际恢复 1 点原版单位的血，扣多少饥饿消耗（4 点消耗掉 1 点饱和或饱食）。越小，一顿饭回的血越多。
+natural_healing_exhaustion_per_hp = 6.0
 health_boost_changes_part_limits = false
 totem_enabled = true
 # 图腾本次保命时，将各部位/组织/器官至少恢复到各自上限的这一比例。
